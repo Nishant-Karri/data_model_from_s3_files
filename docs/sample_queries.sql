@@ -1,0 +1,114 @@
+-- ============================================================
+-- Sample Analytical Queries — Retail Sales Data Model
+-- ============================================================
+
+-- 1. Total orders and revenue by store (all time)
+SELECT
+    s.STORE_NUMBER,
+    s.CITY,
+    s.AREA,
+    COUNT(f.ORDER_ID)            AS TOTAL_ORDERS,
+    SUM(f.GROSS_SALES)           AS GROSS_REVENUE,
+    SUM(f.TAX)                   AS TOTAL_TAX,
+    SUM(f.NET_SALES)             AS NET_REVENUE,
+    ROUND(AVG(f.GROSS_SALES), 2) AS AVG_ORDER_VALUE
+FROM RETAIL.FACT_SALES  f
+JOIN RETAIL.DIM_STORE   s ON f.STORE_NUMBER = s.STORE_NUMBER
+WHERE f.PAYMENT_STATUS = 'Completed'
+GROUP BY s.STORE_NUMBER, s.CITY, s.AREA
+ORDER BY GROSS_REVENUE DESC;
+
+-- 2. Monthly revenue trend by quarter
+SELECT
+    d.YEAR,
+    d.QUARTER,
+    d.MONTH,
+    d.MONTH_NUMBER,
+    COUNT(f.ORDER_ID)   AS TOTAL_ORDERS,
+    SUM(f.GROSS_SALES)  AS GROSS_REVENUE,
+    SUM(f.NET_SALES)    AS NET_REVENUE
+FROM RETAIL.FACT_SALES  f
+JOIN RETAIL.DIM_DATE    d ON f.DATE = d.DATE
+WHERE f.PAYMENT_STATUS = 'Completed'
+GROUP BY d.YEAR, d.QUARTER, d.MONTH, d.MONTH_NUMBER
+ORDER BY d.YEAR, d.MONTH_NUMBER;
+
+-- 3. Revenue by payment type
+SELECT
+    f.PAYMENT_TYPE,
+    COUNT(f.ORDER_ID)            AS TOTAL_ORDERS,
+    SUM(f.GROSS_SALES)           AS GROSS_REVENUE,
+    ROUND(AVG(f.GROSS_SALES), 2) AS AVG_ORDER_VALUE,
+    ROUND(COUNT(f.ORDER_ID) * 100.0 /
+          SUM(COUNT(f.ORDER_ID)) OVER (), 1) AS ORDER_SHARE_PCT
+FROM RETAIL.FACT_SALES f
+WHERE f.PAYMENT_STATUS = 'Completed'
+GROUP BY f.PAYMENT_TYPE
+ORDER BY GROSS_REVENUE DESC;
+
+-- 4. Order source vs destination breakdown
+SELECT
+    f.ORDER_SOURCE,
+    f.ORDER_DESTINATION,
+    COUNT(f.ORDER_ID)            AS TOTAL_ORDERS,
+    SUM(f.GROSS_SALES)           AS GROSS_REVENUE,
+    ROUND(AVG(f.GROSS_SALES), 2) AS AVG_ORDER_VALUE
+FROM RETAIL.FACT_SALES f
+WHERE f.PAYMENT_STATUS = 'Completed'
+GROUP BY f.ORDER_SOURCE, f.ORDER_DESTINATION
+ORDER BY TOTAL_ORDERS DESC;
+
+-- 5. Refund rate by store
+SELECT
+    s.STORE_NUMBER,
+    s.CITY,
+    COUNT(f.ORDER_ID)                                                AS TOTAL_ORDERS,
+    SUM(CASE WHEN f.PAYMENT_STATUS = 'Refunded' THEN 1 ELSE 0 END)  AS REFUNDS,
+    ROUND(SUM(CASE WHEN f.PAYMENT_STATUS = 'Refunded' THEN 1 ELSE 0 END)
+          * 100.0 / COUNT(f.ORDER_ID), 2)                            AS REFUND_RATE_PCT
+FROM RETAIL.FACT_SALES  f
+JOIN RETAIL.DIM_STORE   s ON f.STORE_NUMBER = s.STORE_NUMBER
+GROUP BY s.STORE_NUMBER, s.CITY
+ORDER BY REFUND_RATE_PCT DESC;
+
+-- 6. Weekly order volume per store
+SELECT
+    d.YEAR,
+    d.WEEK,
+    s.STORE_NUMBER,
+    s.CITY,
+    COUNT(f.ORDER_ID)   AS ORDERS,
+    SUM(f.GROSS_SALES)  AS GROSS_REVENUE
+FROM RETAIL.FACT_SALES  f
+JOIN RETAIL.DIM_DATE    d ON f.DATE         = d.DATE
+JOIN RETAIL.DIM_STORE   s ON f.STORE_NUMBER = s.STORE_NUMBER
+WHERE f.PAYMENT_STATUS = 'Completed'
+GROUP BY d.YEAR, d.WEEK, s.STORE_NUMBER, s.CITY
+ORDER BY d.YEAR, d.WEEK, s.STORE_NUMBER;
+
+-- 7. Top revenue day per store
+SELECT
+    s.CITY,
+    f.DATE,
+    SUM(f.GROSS_SALES)  AS DAILY_REVENUE,
+    COUNT(f.ORDER_ID)   AS DAILY_ORDERS
+FROM RETAIL.FACT_SALES  f
+JOIN RETAIL.DIM_STORE   s ON f.STORE_NUMBER = s.STORE_NUMBER
+WHERE f.PAYMENT_STATUS = 'Completed'
+GROUP BY s.CITY, f.DATE
+QUALIFY ROW_NUMBER() OVER (PARTITION BY s.CITY ORDER BY SUM(f.GROSS_SALES) DESC) = 1
+ORDER BY DAILY_REVENUE DESC;
+
+-- 8. Average orders per day per store by quarter
+SELECT
+    d.YEAR,
+    d.QUARTER,
+    s.CITY,
+    COUNT(f.ORDER_ID)                                        AS TOTAL_ORDERS,
+    COUNT(DISTINCT f.DATE)                                   AS ACTIVE_DAYS,
+    ROUND(COUNT(f.ORDER_ID) * 1.0 / COUNT(DISTINCT f.DATE), 1) AS AVG_ORDERS_PER_DAY
+FROM RETAIL.FACT_SALES  f
+JOIN RETAIL.DIM_DATE    d ON f.DATE         = d.DATE
+JOIN RETAIL.DIM_STORE   s ON f.STORE_NUMBER = s.STORE_NUMBER
+GROUP BY d.YEAR, d.QUARTER, s.CITY
+ORDER BY d.YEAR, d.QUARTER, AVG_ORDERS_PER_DAY DESC;
